@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebTarsus Dashboard</title>
+    <link rel="stylesheet" href="dashboard.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <div class="app">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="logo">
+                    <div class="logo-icon">🧊</div>
+                    <span class="logo-text">WebTarsus</span>
+                </div>
+            </div>
+
+            <nav class="sidebar-nav">
+                <a href="#" class="nav-item active" data-tab="workflows">
+                    <span class="nav-icon">🎬</span>
+                    <span class="nav-label">Workflows</span>
+                </a>
+                <a href="#" class="nav-item" data-tab="aiAgent">
+                    <span class="nav-icon">🤖</span>
+                    <span class="nav-label">AI Agent</span>
+                </a>
+                <a href="#" class="nav-item" data-tab="scrape">
+                    <span class="nav-icon">📋</span>
+                    <span class="nav-label">Scraped Data</span>
+                </a>
+                <a href="#" class="nav-item" data-tab="history">
+                    <span class="nav-icon">📊</span>
+                    <span class="nav-label">History</span>
+                </a>
+                <a href="#" class="nav-item" data-tab="settings">
+                    <span class="nav-icon">⚙️</span>
+                    <span class="nav-label">Settings</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <button class="btn-record" id="recordBtn">
+                    <span class="record-dot"></span>
+                    Start Recording
+                </button>
+                <button class="btn-new" id="newWorkflowBtn">
+                    ➕ New Workflow
+                </button>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Header -->
+            <header class="main-header">
+                <div class="header-left">
+                    <h1 id="pageTitle">Workflows</h1>
+                    <span class="workflow-count" id="workflowCount">0 automations</span>
+                </div>
+                <div class="header-right">
+                    <div class="search-box">
+                        <span class="search-icon">🔍</span>
+                        <input type="text" id="searchInput" placeholder="Search workflows...">
+                    </div>
+                    <button class="btn-glass" id="importBtn">📥 Import</button>
+                    <button class="btn-glass" id="exportAllBtn">📤 Export All</button>
+                </div>
+            </header>
+
+            <!-- Workflows Tab -->
+            <section class="tab-content active" id="workflowsTab">
+                <div class="workflows-grid" id="workflowsGrid">
+                    <!-- Workflow cards will be injected here -->
+                </div>
+                <div class="empty-state" id="emptyState">
+                    <div class="empty-icon">🎬</div>
+                    <h3>No workflows yet</h3>
+                    <p>Start recording your first automation!</p>
+                    <button class="btn-primary" id="emptyRecordBtn">🔴 Start Recording</button>
+                </div>
+            </section>
+
+            <!-- AI Agent Tab -->
+            <section class="tab-content" id="aiAgentTab">
+                <div class="ai-chat-container">
+                    <!-- Chat Header -->
+                    <div class="ai-chat-header">
+                        <div class="ai-status">
+                            <span class="ai-status-dot disconnected" id="aiStatusDot"></span>
+                            <span id="aiStatusText">Disconnected</span>
+                        </div>
+                        <div class="ai-chat-actions">
+                            <button class="btn-glass" id="aiConnectBtn">🔌 Connect</button>
+                            <button class="btn-glass btn-stop hidden" id="aiStopBtn">⏹️ Stop</button>
+                            <button class="btn-glass" id="aiClearBtn">🗑️ Clear Chat</button>
+                        </div>
+                    </div>
+
+                    <!-- Chat Mode Switcher -->
+                    <div class="ai-mode-switcher">
+                        <button class="ai-mode-btn active" data-mode="fullAuto" id="modeFullAutoBtn">
+                            🚀 Full AI Auto
+                        </button>
+                        <button class="ai-mode-btn" data-mode="browser" id="modeBrowserBtn">
+                            🔧 Browser Tools
+                        </button>
+                        <button class="ai-mode-btn" data-mode="editor" id="modeEditorBtn">
+                            ✏️ Workflow Editor
+                        </button>
+                    </div>
+
+                    <!-- Workflow selector (visible in editor mode) -->
+                    <div class="ai-workflow-selector hidden" id="aiWorkflowSelector">
+                        <select id="aiWorkflowSelect" class="glass-select">
+                            <option value="">Select a workflow to edit...</option>
+                        </select>
+                    </div>
+
+                    <!-- Chat Messages -->
+                    <div class="ai-messages" id="aiMessages">
+                        <div class="ai-msg system">
+                            <div class="ai-msg-content">
+                                <strong>🧊 WebTarsus AI</strong><br>
+                                Welcome! I can help you in three ways:<br><br>
+                                <strong>🚀 Full AI Auto</strong> — Fully autonomous. Just describe what you want and the
+                                AI handles everything using your Chrome.<br>
+                                <strong>🔧 Browser Tools</strong> — Step-by-step mode. AI plans and you see each tool
+                                call.<br>
+                                <strong>✏️ Workflow Editor</strong> — Select a recorded workflow and tell me how to
+                                modify it.<br><br>
+                                <em>Examples:</em><br>
+                                • "🚀 Go to flipkart.com and order the cheapest headphones"<br>
+                                • "🔧 Navigate to google.com and type hello"<br>
+                                • "✏️ Make the date field use yesterday's date"<br>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Chat Input -->
+                    <div class="ai-input-area">
+                        <div class="ai-input-wrapper">
+                            <textarea id="aiInput" placeholder="Tell the AI what to do..." rows="1"></textarea>
+                            <button class="ai-send-btn" id="aiSendBtn" title="Send">
+                                ➤
+                            </button>
+                        </div>
+                        <div class="ai-input-hint">
+                            Press Enter to send, Shift+Enter for new line
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Scrape Data Tab -->
+            <section class="tab-content" id="scrapeTab">
+                <div class="scrape-container">
+                    <div class="scrape-header">
+                        <div class="collection-controls">
+                            <select id="collectionSelect" class="glass-select">
+                                <option value="">Select Collection</option>
+                            </select>
+                            <button class="btn-icon" id="newCollectionBtn" title="New Collection">➕</button>
+                            <button class="btn-icon danger" id="deleteCollectionBtn" title="Delete">🗑️</button>
+                        </div>
+                        <div class="export-controls">
+                            <button class="btn-glass" id="exportTxt">📄 TXT</button>
+                            <button class="btn-glass" id="exportCsv">📊 CSV</button>
+                            <button class="btn-glass" id="exportJson">{ } JSON</button>
+                        </div>
+                    </div>
+                    <div class="data-table-wrapper">
+                        <table class="data-table" id="scrapeTable">
+                            <thead id="scrapeTableHead"></thead>
+                            <tbody id="scrapeTableBody"></tbody>
+                        </table>
+                        <div class="table-empty" id="tableEmpty">
+                            <div class="empty-icon">📋</div>
+                            <h3>No data scraped yet</h3>
+                            <p>Right-click elements during recording to scrape data</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- History Tab -->
+            <section class="tab-content" id="historyTab">
+                <div class="history-list" id="historyList">
+                    <div class="empty-state">
+                        <div class="empty-icon">📊</div>
+                        <h3>No execution history</h3>
+                        <p>Run a workflow to see logs here</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Settings Tab -->
+            <section class="tab-content" id="settingsTab">
+                <div class="settings-container">
+                    <div class="settings-card glass-card">
+                        <h3>General Settings</h3>
+                        <div class="setting-item">
+                            <label>Default Wait Time</label>
+                            <select id="defaultWait">
+                                <option value="0">0 seconds</option>
+                                <option value="1000">1 second</option>
+                                <option value="2000">2 seconds</option>
+                                <option value="5000" selected>5 seconds</option>
+                            </select>
+                        </div>
+                        <div class="setting-item">
+                            <label>Close popup after recording</label>
+                            <input type="checkbox" id="closeOnRecord" checked>
+                        </div>
+                    </div>
+                    <div class="settings-card glass-card">
+                        <h3>About</h3>
+                        <p>WebTarsus v1.1</p>
+                        <p>Browser automation made simple.</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Detail Panel (for selected workflow) -->
+        <aside class="detail-panel hidden" id="detailPanel">
+            <div class="detail-header">
+                <h2 id="detailTitle">Workflow Details</h2>
+                <button class="btn-icon" id="closeDetailBtn">✕</button>
+            </div>
+            <div class="detail-content">
+                <div class="detail-actions">
+                    <button class="btn-primary" id="runWorkflowBtn">▶ Run Now</button>
+                    <button class="btn-glass" id="editWorkflowBtn">✏️ Edit</button>
+                    <button class="btn-glass" id="aiEditWorkflowBtn">🤖 AI Edit</button>
+                    <button class="btn-glass" id="duplicateWorkflowBtn">📄 Duplicate</button>
+                </div>
+                <div class="detail-info">
+                    <div class="info-item">
+                        <span class="info-label">Steps</span>
+                        <span class="info-value" id="detailSteps">0</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Created</span>
+                        <span class="info-value" id="detailDate">-</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Last Run</span>
+                        <span class="info-value" id="detailLastRun">Never</span>
+                    </div>
+                </div>
+                <div class="steps-timeline" id="stepsTimeline">
+                    <!-- Steps will be rendered here -->
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <!-- Hidden file input -->
+    <input type="file" id="importFile" accept=".json" style="display: none;">
+
+    <script src="ai-executor.js"></script>
+    <script src="ai-chat.js"></script>
+    <script src="dashboard.js"></script>
+</body>
+
+</html>

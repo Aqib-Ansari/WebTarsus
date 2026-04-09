@@ -1,0 +1,11 @@
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+websockets>=12.0
+browser-use>=0.1.40
+langgraph>=0.2.0
+langchain>=0.3.0
+langchain-google-genai>=2.0.0
+langchain-openai>=0.2.0
+playwright>=1.40.0
+pydantic>=2.5.0
+python-dotenv>=1.0.0

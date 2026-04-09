@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebTarsus - Workflow Editor</title>
+    <link rel="stylesheet" href="editor.css">
+</head>
+
+<body>
+    <div class="editor-container">
+        <!-- Header -->
+        <header class="editor-header">
+            <div class="header-left">
+                <button id="backBtn" class="btn-icon" title="Back to Extension">←</button>
+                <h1 id="workflowName">Workflow Editor</h1>
+            </div>
+            <div class="header-right">
+                <button id="saveBtn" class="btn primary">💾 Save Changes</button>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="editor-main">
+            <!-- Left Panel: Steps List -->
+            <section class="panel steps-panel">
+                <div class="panel-header">
+                    <h2>📋 Workflow Steps</h2>
+                    <div class="panel-header-actions">
+                        <span class="step-count" id="stepCount">0 steps</span>
+                        <button id="insertStepBtn" class="btn-add" title="Insert New Step">➕ Add Step</button>
+                    </div>
+                </div>
+                <div class="steps-list" id="stepsList">
+                    <!-- Steps will be rendered here -->
+                </div>
+            </section>
+
+            <!-- Right Panel: Loop & Variables Configuration -->
+            <section class="panel config-panel">
+                <!-- Loop Configuration -->
+                <div class="config-section">
+                    <div class="section-header">
+                        <h2>🔄 Loop Configuration</h2>
+                        <label class="toggle">
+                            <input type="checkbox" id="loopEnabled">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="loop-config" id="loopConfig">
+                        <div class="form-group">
+                            <label>Loop Range</label>
+                            <div class="range-inputs">
+                                <div class="input-group">
+                                    <span>From Step</span>
+                                    <input type="number" id="loopStart" min="1" value="1">
+                                </div>
+                                <div class="input-group">
+                                    <span>To Step</span>
+                                    <input type="number" id="loopEnd" min="1" value="1">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Loop Type</label>
+                            <div class="radio-group">
+                                <label class="radio-option">
+                                    <input type="radio" name="loopType" value="count" checked>
+                                    <span>Fixed Count</span>
+                                </label>
+                                <label class="radio-option">
+                                    <input type="radio" name="loopType" value="list">
+                                    <span>Data List</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Fixed Count Input -->
+                        <div class="form-group" id="countGroup">
+                            <label>Number of Iterations</label>
+                            <input type="number" id="loopCount" min="1" value="1" class="full-width">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Data Source Configuration -->
+                <div class="config-section" id="dataSection">
+                    <div class="section-header">
+                        <h2>📊 Data Source</h2>
+                    </div>
+
+                    <div class="data-config">
+                        <div class="form-group">
+                            <label>Source Type</label>
+                            <div class="radio-group">
+                                <label class="radio-option">
+                                    <input type="radio" name="dataSource" value="manual" checked>
+                                    <span>Manual Entry</span>
+                                </label>
+                                <label class="radio-option">
+                                    <input type="radio" name="dataSource" value="csv">
+                                    <span>CSV File</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- CSV Upload -->
+                        <div class="form-group hidden" id="csvGroup">
+                            <label>Upload CSV File</label>
+                            <input type="file" id="csvFile" accept=".csv" class="file-input">
+                            <div class="file-hint">First row should contain column headers (variable names)</div>
+                        </div>
+
+                        <!-- Column/Variable Names -->
+                        <div class="form-group">
+                            <label>Variables (comma separated)</label>
+                            <input type="text" id="variableNames" placeholder="email, name, password"
+                                class="full-width">
+                            <div class="hint">Use {{email}}, {{name}} in your step values</div>
+                        </div>
+
+                        <!-- Manual Data Entry -->
+                        <div class="form-group" id="manualGroup">
+                            <label>Data Rows</label>
+                            <div class="data-table-container">
+                                <table class="data-table" id="dataTable">
+                                    <thead id="dataTableHead">
+                                        <tr>
+                                            <th>No variables defined</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="dataTableBody">
+                                    </tbody>
+                                </table>
+                            </div>
+                            <button id="addRowBtn" class="btn secondary">+ Add Row</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Variable Usage Help -->
+                <div class="config-section help-section">
+                    <div class="section-header">
+                        <h2>💡 Variable Usage</h2>
+                    </div>
+                    <div class="help-content">
+                        <p>Use variables in step values:</p>
+                        <code>{{variableName}}</code>
+                        <p class="help-example">Example: Enter <code>{{email}}</code> in an input step to use values
+                            from your data.</p>
+                        <p>Built-in variables:</p>
+                        <ul>
+                            <li><code>{{_index}}</code> - Current iteration (0-based)</li>
+                            <li><code>{{_row}}</code> - Current row number (1-based)</li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Step Edit Modal -->
+    <div class="modal-overlay hidden" id="stepEditModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>✏️ Edit Step</h3>
+                <button class="modal-close" id="modalClose">×</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editStepIndex">
+
+                <!-- Step Info -->
+                <div class="modal-info" id="stepInfo">
+                    <span class="modal-label">Step Type:</span>
+                    <span id="stepTypeDisplay">click</span>
+                </div>
+
+                <!-- Value/URL Input -->
+                <div class="form-group" id="valueGroup">
+                    <label>Value / URL</label>
+                    <input type="text" id="stepValueInput" placeholder="Enter value or use {{variable}}"
+                        class="full-width">
+                    <div class="hint">Use {{variableName}} for dynamic values</div>
+                </div>
+
+                <!-- Selector Input -->
+                <div class="form-group" id="selectorGroup">
+                    <label>CSS Selector</label>
+                    <input type="text" id="stepSelectorInput" class="full-width">
+                </div>
+
+                <!-- Wait Before (0-120 seconds) -->
+                <div class="form-group">
+                    <label>⏱️ Wait Before Action</label>
+                    <div class="wait-time-selector">
+                        <select id="waitBeforeSelect" class="full-width">
+                            <option value="0">0 seconds (no wait)</option>
+                            <option value="500">0.5 seconds</option>
+                            <option value="1000">1 second</option>
+                            <option value="2000">2 seconds</option>
+                            <option value="3000">3 seconds</option>
+                            <option value="5000">5 seconds</option>
+                            <option value="10000">10 seconds</option>
+                            <option value="15000">15 seconds</option>
+                            <option value="20000">20 seconds</option>
+                            <option value="30000">30 seconds</option>
+                            <option value="45000">45 seconds</option>
+                            <option value="60000">60 seconds (1 min)</option>
+                            <option value="90000">90 seconds (1.5 min)</option>
+                            <option value="120000">120 seconds (2 min)</option>
+                        </select>
+                    </div>
+                    <div class="hint">Wait this long before looking for the element</div>
+                </div>
+
+                <!-- Wait Timeout -->
+                <div class="form-group">
+                    <label>⌛ Element Timeout</label>
+                    <select id="waitTimeoutSelect" class="full-width">
+                        <option value="5000">5 seconds</option>
+                        <option value="10000" selected>10 seconds (default)</option>
+                        <option value="15000">15 seconds</option>
+                        <option value="20000">20 seconds</option>
+                        <option value="30000">30 seconds</option>
+                        <option value="60000">60 seconds</option>
+                        <option value="120000">120 seconds</option>
+                    </select>
+                    <div class="hint">Max time to wait for element to appear</div>
+                </div>
+
+                <!-- Comment -->
+                <div class="form-group">
+                    <label>💬 Step Comment (Optional)</label>
+                    <input type="text" id="stepCommentInput" placeholder="Add a note about this step..."
+                        class="full-width">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn secondary" id="modalCancelBtn">Cancel</button>
+                <button class="btn primary" id="modalSaveBtn">💾 Save Changes</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="editor.js"></script>
+</body>
+
+</html>

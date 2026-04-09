@@ -1,0 +1,577 @@
+# WebTarsus — Complete Project Documentation
+
+> **Chrome Extension for Browser Automation & Web Scraping**
+> Manifest V3 · Version 1.3 · JavaScript
+
+---
+
+## 1. Project Overview
+
+**WebTarsus** is a Chrome Extension that lets users **record**, **edit**, **replay**, and **loop** browser interactions — and **scrape web data** — all without writing code. It targets Chrome's Manifest V3 architecture.
+
+### Core Capabilities
+
+| Feature | Description |
+|---------|-------------|
+| 🎬 **Record** | Capture clicks, input changes, keyboard presses, and URL navigations as a replayable workflow |
+| ▶ **Playback** | Replay workflows with retry logic, element-wait strategies, and visual highlighting |
+| 🔄 **Loops & Variables** | Loop subsets of steps with dynamic `{{variable}}` substitution from manual data or CSV |
+| 📋 **Web Scraping** | Right-click context menu to scrape text, links, images, HTML, and attributes into named collections |
+| 📤 **Import/Export** | Share workflows as JSON; export scraped data as TXT, CSV, or JSON |
+| ✏️ **Workflow Editor** | Full editor page for reordering steps, configuring loops, adding wait times, and importing CSV data |
+| 🖥️ **Dashboard** | Full-page management UI with glassmorphism design for workflows, scraped data, history, and settings |
+
+---
+
+## 2. Project Structure
+
+```
+WebTarsus_live/
+├── manifest.json          # Chrome Extension manifest (V3)
+├── background.js          # Service worker — central controller
+├── recorder.js            # Recorder module (ES module)
+├── player.js              # Player module (ES module)
+├── scraper.js             # Scraper module (ES module)
+├── content.js             # Content script — injected into every page
+├── popup.html / .js / .css   # Extension popup UI
+├── dashboard.html / .js / .css   # Full-page dashboard
+├── editor.html / .js / .css      # Workflow editor page
+├── image.png              # Miscellaneous image asset
+└── icons/
+    ├── icon16.png
+    ├── icon48.png
+    └── icon128.png
+```
+
+---
+
+## 3. Architecture
+
+```mermaid
+graph TB
+    subgraph "Popup / Dashboard / Editor"
+        POPUP["popup.js"]
+        DASH["dashboard.js"]
+        EDIT["editor.js"]
+    end
+
+    subgraph "Background Service Worker"
+        BG["background.js"]
+        REC["Recorder"]
+        PLY["Player"]
+        SCR["Scraper"]
+    end
+
+    CONTENT["content.js<br/>(Injected into web pages)"]
+    STORAGE[("chrome.storage.local")]
+    CTX["Context Menu"]
+
+    POPUP -- "chrome.runtime.sendMessage" --> BG
+    DASH -- "chrome.runtime.sendMessage" --> BG
+    EDIT -- "chrome.storage.local" --> STORAGE
+
+    BG --> REC
+    BG --> PLY
+    BG --> SCR
+    BG -- "chrome.tabs.sendMessage" --> CONTENT
+    CONTENT -- "chrome.runtime.sendMessage" --> BG
+
+    REC --> STORAGE
+    PLY --> STORAGE
+    SCR --> STORAGE
+
+    CTX -- "contextMenus.onClicked" --> BG
+    BG -- "chrome.tabs.onUpdated" --> PLY
+```
+
+### Communication Flow
+
+1. **User clicks a button** in the popup/dashboard → `chrome.runtime.sendMessage` → **background.js** routes to [Recorder](file:///c:/WebTarsus/WebTarsus_live/recorder.js#5-96), [Player](file:///c:/WebTarsus/WebTarsus_live/player.js#11-259), or [Scraper](file:///c:/WebTarsus/WebTarsus_live/scraper.js#8-254)
+2. **Background** dispatches DOM actions to the active tab via `chrome.tabs.sendMessage` → **content.js** executes
+3. **Content script** reports results back via `chrome.runtime.sendMessage` → **background.js**
+4. All persistent state stored in **`chrome.storage.local`**
+
+---
+
+## 4. File-by-File Reference
+
+### 4.1 [manifest.json](file:///c:/WebTarsus/WebTarsus_live/manifest.json)
+
+| Field | Value |
+|-------|-------|
+| **Manifest Version** | 3 |
+| **Name** | WebTarsus Recorder3 |
+| **Version** | 1.3 |
+| **Permissions** | `storage`, `activeTab`, `scripting`, `tabs`, `contextMenus` |
+| **Host Permissions** | `<all_urls>` |
+| **Service Worker** | [background.js](file:///c:/WebTarsus/WebTarsus_live/background.js) (ES module) |
+| **Default Popup** | [popup.html](file:///c:/WebTarsus/WebTarsus_live/popup.html) |
+| **Content scripts** | [content.js](file:///c:/WebTarsus/WebTarsus_live/content.js) on `<all_urls>` |
+
+---
+
+### 4.2 [background.js](file:///c:/WebTarsus/WebTarsus_live/background.js) — Service Worker (252 lines)
+
+The **central message router and orchestrator**.
+
+#### Initialization (`chrome.runtime.onInstalled`)
+- Resets all state flags (`isRecording`, `isPlaying`, etc.)
+- Creates **context menus** for scraping: Scrape Text, Link, Image, HTML, All Attributes, and Complete Row
+
+#### Message Handling ([handleMessage](file:///c:/WebTarsus/WebTarsus_live/background.js#124-201))
+Processes all actions via `chrome.runtime.onMessage`:
+
+| Action | Handler | Description |
+|--------|---------|-------------|
+| [startRecording](file:///c:/WebTarsus/WebTarsus_live/dashboard.js#329-334) | `recorder.start(url)` | Begin recording on the active tab |
+| `stopRecording` | `recorder.stop()` | Stop recording, return events |
+| `recordEvent` | `recorder.addEvent(event)` | Buffer a DOM event |
+| [playAutomation](file:///c:/WebTarsus/WebTarsus_live/popup.js#192-207) | `player.play(automation)` | Start playback |
+| [stepComplete](file:///c:/WebTarsus/WebTarsus_live/player.js#232-244) | `player.stepComplete()` | Advance to next step |
+| `stopPlayback` | `player.stop()` | Halt playback |
+| `getRecordingState` | Storage read | Query current recording state |
+| `addScrapedData` | `scraper.addData(data)` | Store scraped value |
+| [createCollection](file:///c:/WebTarsus/WebTarsus_live/scraper.js#34-54) | `scraper.createCollection(name)` | Create new scrape collection |
+| [deleteCollection](file:///c:/WebTarsus/WebTarsus_live/dashboard.js#462-471) | `scraper.deleteCollection(name)` | Remove collection |
+| [setActiveCollection](file:///c:/WebTarsus/WebTarsus_live/scraper.js#74-86) | `scraper.setActiveCollection(name)` | Switch active collection |
+| [getCollections](file:///c:/WebTarsus/WebTarsus_live/scraper.js#87-93) | `scraper.getCollections()` | List all collections |
+| `clearCollection` | `scraper.clearActiveCollection()` | Wipe collection data |
+| [exportCollection](file:///c:/WebTarsus/WebTarsus_live/popup.js#467-485) | `scraper.exportAs(name, format)` | Export as TXT/CSV/JSON |
+| [completeRow](file:///c:/WebTarsus/WebTarsus_live/scraper.js#138-153) | `scraper.completeRow()` | Mark current row complete |
+
+#### Tab Update Listener (`chrome.tabs.onUpdated`)
+- **During recording**: detects URL changes (manual or button-triggered) and records navigation events
+- **During playback**: when page finishes loading, resumes `player.executeNextStep()` after 1 s delay
+
+#### Helper: [notifyActiveTab(action)](file:///c:/WebTarsus/WebTarsus_live/background.js#245-252)
+Sends a message to the active tab's content script.
+
+---
+
+### 4.3 [recorder.js](file:///c:/WebTarsus/WebTarsus_live/recorder.js) — Recorder Module (96 lines)
+
+ES module class that buffers recorded events.
+
+| Method | Purpose |
+|--------|---------|
+| [start(url)](file:///c:/WebTarsus/WebTarsus_live/recorder.js#13-30) | Sets `isRecording = true`, stores `startUrl`, resets events, updates storage |
+| [stop()](file:///c:/WebTarsus/WebTarsus_live/recorder.js#31-48) | Sets `isRecording = false`, returns `{ startUrl, events }` |
+| [addEvent(event)](file:///c:/WebTarsus/WebTarsus_live/recorder.js#49-60) | Pushes event to `currentEvents[]`, syncs to storage |
+| [recordNavigation(url)](file:///c:/WebTarsus/WebTarsus_live/recorder.js#61-95) | Normalizes URL, deduplicates against `lastRecordedUrl`, adds `navigate` event |
+
+#### URL Normalization
+Strips trailing slashes and fragments for comparison, preventing duplicate navigation events.
+
+---
+
+### 4.4 [player.js](file:///c:/WebTarsus/WebTarsus_live/player.js) — Player Module (259 lines)
+
+Handles sequential playback with loops and variable substitution.
+
+#### Key Properties
+- `queue[]` — flat array of events to execute
+- `currentIndex` — pointer into the queue
+- `loopConfig` — loop settings from the automation
+- `loopData[]` — data rows for iteration
+
+#### Core Methods
+
+| Method | Purpose |
+|--------|---------|
+| [play(automation)](file:///c:/WebTarsus/WebTarsus_live/player.js#26-83) | Builds execution queue, navigates to `startUrl` if needed, starts stepping |
+| [buildQueue()](file:///c:/WebTarsus/WebTarsus_live/player.js#84-129) | Splits events into pre-loop / looped (× N iterations) / post-loop segments |
+| [substituteVariables(event, data)](file:///c:/WebTarsus/WebTarsus_live/player.js#130-151) | Deep-clones event and replaces `{{var}}` in `value` and `url` fields |
+| [replaceVariables(str, data)](file:///c:/WebTarsus/WebTarsus_live/player.js#152-171) | Regex replace `{{name}}` placeholders with data values |
+| [executeNextStep()](file:///c:/WebTarsus/WebTarsus_live/player.js#186-231) | Sends `navigate` events via `chrome.tabs.update` or DOM events via `chrome.tabs.sendMessage` |
+| [stepComplete()](file:///c:/WebTarsus/WebTarsus_live/player.js#232-244) | Increments index, waits 500 ms, calls [executeNextStep()](file:///c:/WebTarsus/WebTarsus_live/player.js#186-231) |
+| [stop()](file:///c:/WebTarsus/WebTarsus_live/recorder.js#31-48) / [finish()](file:///c:/WebTarsus/WebTarsus_live/player.js#245-258) | Cleans up state, notifies content script |
+
+#### Loop Support
+- **Fixed Count**: repeats steps N times with empty data
+- **Data List**: repeats steps once per data row, injecting `{{column}}` values
+- Built-in variables: `{{_index}}` (0-based) and `{{_row}}` (1-based)
+
+---
+
+### 4.5 [scraper.js](file:///c:/WebTarsus/WebTarsus_live/scraper.js) — Scraper Module (254 lines)
+
+Manages named data collections with row/column structure.
+
+#### Collection Structure
+```json
+{
+  "collectionName": {
+    "name": "...",
+    "createdAt": 1234567890,
+    "columns": ["text", "href"],
+    "rows": [
+      { "text": "value1", "href": "...", "_url": "...", "_timestamp": 123, "_complete": true }
+    ]
+  }
+}
+```
+
+#### Key Methods
+
+| Method | Purpose |
+|--------|---------|
+| [createCollection(name)](file:///c:/WebTarsus/WebTarsus_live/scraper.js#34-54) | Creates new empty collection, sets as active |
+| [deleteCollection(name)](file:///c:/WebTarsus/WebTarsus_live/dashboard.js#462-471) | Removes collection, falls back to first remaining |
+| [setActiveCollection(name)](file:///c:/WebTarsus/WebTarsus_live/scraper.js#74-86) | Switches active collection |
+| [addData(data)](file:///c:/WebTarsus/WebTarsus_live/scraper.js#102-137) | Adds column if new; appends to last incomplete row or starts new row |
+| [completeRow()](file:///c:/WebTarsus/WebTarsus_live/scraper.js#138-153) | Marks current row `_complete = true` so next [addData](file:///c:/WebTarsus/WebTarsus_live/scraper.js#102-137) starts a new row |
+| [clearActiveCollection()](file:///c:/WebTarsus/WebTarsus_live/scraper.js#154-164) | Empties all rows |
+| [exportAs(name, format)](file:///c:/WebTarsus/WebTarsus_live/scraper.js#165-188) | Delegates to [exportAsTxt](file:///c:/WebTarsus/WebTarsus_live/scraper.js#189-207), [exportAsCsv](file:///c:/WebTarsus/WebTarsus_live/scraper.js#208-234), or [exportAsJson](file:///c:/WebTarsus/WebTarsus_live/scraper.js#235-253) |
+
+#### Export Formats
+
+| Format | Details |
+|--------|---------|
+| **TXT** | Tab-separated, `=` divider between header and data |
+| **CSV** | Standard CSV with quote escaping |
+| **JSON** | Array of clean row objects (no `_`-prefixed internal fields) |
+
+---
+
+### 4.6 [content.js](file:///c:/WebTarsus/WebTarsus_live/content.js) — Content Script (583 lines)
+
+Injected into every page. Handles **recording** DOM events, **playing back** individual steps, and **scraping** elements.
+
+#### CSS Selector Generation ([getCssPath](file:///c:/WebTarsus/WebTarsus_live/content.js#15-70))
+Priority order for generating robust selectors:
+1. **ID** — `#myId`
+2. **Data attributes** — `[data-testid="..."]`, `[data-test="..."]`, `[data-cy="..."]`, `[data-automation-id="..."]`
+3. **Name attribute** — `[name="..."]` (unique only)
+4. **Unique class combo** — `.class1.class2`
+5. **Fallback path** — `tag:nth-of-type(n) > tag:nth-of-type(n)`
+
+#### Event Recording ([handleInteraction](file:///c:/WebTarsus/WebTarsus_live/content.js#71-111))
+Listens for `click`, `change`, `blur`, `keydown`:
+- **Keydown**: only records special keys (Enter, Tab, Escape, Arrow keys, Backspace, Delete)
+- **Input/Change/Blur**: captures `value` for `INPUT`, `TEXTAREA`, `SELECT`; normalizes type to `change`
+
+#### Hover Highlighting (during recording)
+- Green border overlay on hovered elements
+- Monospace tooltip showing the computed CSS selector
+- Only active while `isRecording === true`
+
+#### Step Execution ([executeStep](file:///c:/WebTarsus/WebTarsus_live/content.js#332-454))
+**Retry logic**: up to 3 attempts
+
+Per attempt:
+1. Honors `waitBefore` delay
+2. Uses [waitForElement(selector, timeout)](file:///c:/WebTarsus/WebTarsus_live/content.js#250-259) — polls every 200 ms
+3. Checks [isElementInteractable()](file:///c:/WebTarsus/WebTarsus_live/content.js#260-274) — visible, non-zero size, non-hidden
+4. **Highlights** element with purple border, scrolls into view
+5. Executes action based on type:
+
+| Type | Strategy |
+|------|----------|
+| **click** | 5-strategy fallback: native click → focus+click → JS click → mousedown/up/click → pointerdown/up/click |
+| **keypress** | Dispatches `keydown`; for Enter, also `keyup` + form submit if applicable |
+| **change** | Sets `.value`, dispatches `input`, `change`, `blur` events |
+
+6. Sends [stepComplete](file:///c:/WebTarsus/WebTarsus_live/player.js#232-244) to background
+
+#### Scraping ([scrapeElement](file:///c:/WebTarsus/WebTarsus_live/content.js#500-542))
+Right-click tracking + context menu integration:
+- [text](file:///c:/WebTarsus/WebTarsus_live/background.js#27-89) — `.textContent`
+- `href` — `linkUrl` or `.href` attribute
+- `src` — `srcUrl` or `.src` attribute
+- [html](file:///c:/WebTarsus/WebTarsus_live/popup.html) — `.innerHTML`
+- `attributes` — all attributes as JSON
+
+#### UI Overlay ([showOverlay](file:///c:/WebTarsus/WebTarsus_live/content.js#456-489))
+Fixed-position toast at bottom-right, auto-fades after 4 seconds.
+
+---
+
+### 4.7 [popup.html](file:///c:/WebTarsus/WebTarsus_live/popup.html) / [popup.js](file:///c:/WebTarsus/WebTarsus_live/popup.js) / [popup.css](file:///c:/WebTarsus/WebTarsus_live/popup.css) — Extension Popup
+
+Compact 350×500 px dark-themed popup.
+
+#### UI Sections
+1. **Header**: Brand logo, Dashboard button, status badge (Ready / Recording... / Playing...)
+2. **Control Panel**: Start Recording / Stop Recording / Stop Playback buttons
+3. **Saved Automations List**: Cards showing name, step count, date, with actions:
+   - 📋 Expand/collapse steps
+   - ⚙️ Edit (opens editor in new tab)
+   - 📄 Duplicate
+   - 📤 Export (single automation JSON)
+   - ▶ Play
+   - 🗑 Delete
+4. **Import/Export**: Import JSON, Export All
+5. **Scraped Data Panel** (collapsible):
+   - Collection selector dropdown
+   - Create/Delete collections
+   - Preview table (first 10 rows)
+   - Export as TXT/CSV/JSON, Clear data
+
+#### Key Flows
+- **Save**: After stopping recording, prompts for name, saves to `chrome.storage.local` under `automations[]`
+- **Play**: Sends full automation object to background via [playAutomation](file:///c:/WebTarsus/WebTarsus_live/popup.js#192-207) action
+- **Import**: Validates JSON structure, generates new IDs to avoid conflicts, appends [(Imported)](file:///c:/WebTarsus/WebTarsus_live/recorder.js#31-48) suffix
+
+---
+
+### 4.8 [dashboard.html](file:///c:/WebTarsus/WebTarsus_live/dashboard.html) / [dashboard.js](file:///c:/WebTarsus/WebTarsus_live/dashboard.js) / [dashboard.css](file:///c:/WebTarsus/WebTarsus_live/dashboard.css) — Full Dashboard
+
+Full-page management interface opened in a new tab.
+
+#### Layout
+- **Sidebar** (260 px): Logo, navigation (Workflows, Scraped Data, History, Settings), Record + New Workflow buttons
+- **Main Content**: Tab-switched content area
+- **Detail Panel** (380 px, right): Shows selected workflow details, steps timeline, Run/Edit/Duplicate actions
+
+#### Tabs
+
+| Tab | Content |
+|-----|---------|
+| **Workflows** | Responsive card grid (320 px min), search filter (debounced), Run/Edit/Duplicate/Delete per card |
+| **Scraped Data** | Collection selector, full data table, export controls |
+| **History** | Placeholder for execution logs |
+| **Settings** | Default wait time (0-5 s), Close popup on record toggle, About section |
+
+#### Design System
+- **Glassmorphism**: `backdrop-filter: blur(12px)`, semi-transparent backgrounds
+- **Color palette**: Indigo primary (#6366f1), Purple secondary (#8b5cf6), Emerald success, Red danger
+- **Typography**: Inter font via Google Fonts
+- **Animations**: Slide-in toasts, pulse recording dot, hover card lift
+
+---
+
+### 4.9 [editor.html](file:///c:/WebTarsus/WebTarsus_live/editor.html) / [editor.js](file:///c:/WebTarsus/WebTarsus_live/editor.js) / [editor.css](file:///c:/WebTarsus/WebTarsus_live/editor.css) — Workflow Editor
+
+Full-page editor opened per-workflow via `editor.html?id=<automationId>`.
+
+#### Layout
+- **Left Panel**: Scrollable steps list with drag handles and step actions
+- **Right Panel (400 px)**: Loop Configuration, Data Source, Variable Usage help
+
+#### Step Editing (Modal)
+Each step can be edited with:
+- **Value/URL**: Supports `{{variable}}` placeholders
+- **CSS Selector**: Direct editing of the target selector
+- **Wait Before Action**: 0–120 seconds via dropdown
+- **Element Timeout**: 5–120 seconds for element-wait polling
+- **Step Comment**: Optional annotation
+
+#### Step Management
+- ⬆️⬇️ **Reorder** steps
+- ✏️ **Edit** step properties via modal
+- 🗑️ **Delete** step (adjusts loop range)
+- ➕ **Insert** new step (click/change/navigate/keypress) with prompts
+
+#### Loop Configuration
+- **Enable/Disable** toggle
+- **Loop Range**: From Step _N_ to Step _M_
+- **Loop Type**:
+  - **Fixed Count**: Repeat N times
+  - **Data List**: Iterate over data rows
+- **Data Source**:
+  - **Manual Entry**: In-page table editor with add/delete rows
+  - **CSV Upload**: Parses CSV with headers as variable names
+
+#### Variable System
+- Define variables as comma-separated names (e.g., `email, name, password`)
+- Use `{{variableName}}` in any step value or URL
+- Built-in: `{{_index}}` (0-based), `{{_row}}` (1-based)
+
+#### State Management (`EditorState`)
+```javascript
+{
+  automationId: string,
+  automation: Object,          // Current working copy
+  originalAutomation: Object,  // Snapshot for change detection
+  hasChanges: boolean
+}
+```
+- **Save**: Writes back to `chrome.storage.local`, resets change flag
+- **Unsaved changes guard**: Prompts on close if `hasChanges === true`
+
+---
+
+## 5. Data Model
+
+### Automation Object
+```json
+{
+  "id": "1709123456789",
+  "name": "My Automation",
+  "events": [ /* array of event objects */ ],
+  "startUrl": "https://example.com",
+  "date": "2/28/2026",
+  "loop": {
+    "enabled": true,
+    "startStep": 2,
+    "endStep": 5,
+    "type": "list",
+    "count": 1,
+    "dataSource": "manual",
+    "columns": ["email", "password"],
+    "data": [
+      { "email": "a@b.com", "password": "123" },
+      { "email": "c@d.com", "password": "456" }
+    ]
+  }
+}
+```
+
+### Event Types
+
+| Type | Fields | Description |
+|------|--------|-------------|
+| `click` | `selector`, `timestamp`, `url` | Mouse click |
+| `change` | `selector`, `value`, `timestamp`, `url` | Input field value change |
+| `keypress` | `selector`, `key`, `keyCode`, `timestamp`, `url` | Special key press |
+| `navigate` | `url`, `timestamp` | URL navigation |
+
+#### Optional Event Fields (added by editor)
+| Field | Type | Description |
+|-------|------|-------------|
+| `waitBefore` | number (ms) | Delay before executing the step |
+| `waitTimeout` | number (ms) | Max time to wait for element to appear |
+| `comment` | string | Developer annotation |
+
+### Storage Keys
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `automations` | `Array<Automation>` | All saved workflows |
+| `isRecording` | `boolean` | Current recording state |
+| `isPlaying` | `boolean` | Current playback state |
+| `currentEvents` | `Array<Event>` | Buffer of events being recorded |
+| `playbackQueue` | `Array<Event>` | Expanded queue during playback |
+| `playbackIndex` | `number` | Current step index during playback |
+| `scrapeCollections` | `Object` | All scrape collections keyed by name |
+| `activeCollection` | `string` | Name of the currently active collection |
+| `startUrl` | `string` | URL where recording started |
+| `lastRecordedUrl` | `string` | Last recorded navigation URL |
+
+---
+
+## 6. Key Algorithms
+
+### CSS Selector Generation
+Content script prioritizes **robust, short selectors** over structural paths:
+1. `#id` → 2. `[data-testid]` → 3. `[name]` → 4. `.unique-class` → 5. Full DOM path
+
+### Click Reliability (5 strategies)
+Handles React, Angular, shadow DOM, and custom event handlers:
+1. `element.click()`
+2. `element.focus()` + `element.click()`
+3. `new MouseEvent('click')` dispatch
+4. `mousedown` → `mouseup` → `click` sequence
+5. `PointerEvent` sequence + click
+
+### Navigation Deduplication
+Normalizes URLs (strips trailing `/` and `#fragments`) to avoid recording duplicate navigate events from multiple `tabs.onUpdated` signals.
+
+### Loop Queue Building
+Pre-expands the queue at playback start:
+```
+[pre-loop steps] + [loop steps × iteration1] + [loop steps × iteration2] + ... + [post-loop steps]
+```
+Variables are substituted eagerly at queue-build time.
+
+---
+
+## 7. Permissions & Security
+
+| Permission | Reason |
+|------------|--------|
+| `storage` | Persist automations, collections, and state |
+| `activeTab` | Access the current tab for recording/playback |
+| `scripting` | Inject content scripts dynamically |
+| `tabs` | Query tab URLs, send messages, update navigation |
+| `contextMenus` | Right-click scraping menu |
+| `<all_urls>` | Content script injection and cross-origin tab access |
+
+---
+
+## 8. Design Tokens
+
+Both popup and dashboard share a consistent dark theme:
+
+| Token | Value | Usage |
+|-------|-------|-------|
+| `--primary` | `#6366f1` (Indigo) | Buttons, badges, active states |
+| `--primary-hover` | `#4f46e5` | Hover states |
+| `--secondary` | `#8b5cf6` (Purple) | Gradients, accents |
+| `--success` | `#10b981` (Emerald) | Loop indicators, step types |
+| `--danger` | `#ef4444` (Red) | Delete, stop, error states |
+| `--warning` | `#f59e0b` (Amber) | Edit button hover, value display |
+| `--bg-dark` | `#0f172a` (Slate 900) | Page/panel backgrounds |
+| `--bg-card` | `#1e293b` (Slate 800) | Card/component backgrounds |
+| `--text-main` | `#f8fafc` (Slate 50) | Primary text |
+| `--text-muted` | `#94a3b8` (Slate 400) | Secondary text |
+
+---
+
+## 9. How to Install & Use
+
+### Installation
+1. Open **Chrome** → `chrome://extensions/`
+2. Enable **Developer mode** (top-right toggle)
+3. Click **Load unpacked** → select the `WebTarsus_live/` directory
+4. The 🧊 WebTarsus icon appears in the toolbar
+
+### Recording a Workflow
+1. Navigate to your target webpage
+2. Click the WebTarsus icon → **Start Recording**
+3. Interact with the page (click, type, navigate)
+4. Click the icon again → **Stop Recording**
+5. Enter a name → workflow is saved
+
+### Playing a Workflow
+1. Open popup or dashboard
+2. Click **▶ Run** on any workflow
+3. WebTarsus navigates to the `startUrl` and replays each step with visual highlighting
+
+### Editing a Workflow
+1. Click **⚙️ Edit** on a workflow
+2. Opens the full Workflow Editor in a new tab
+3. Reorder, edit, delete, or add steps
+4. Configure **loops** and **data variables**
+5. Click **💾 Save Changes**
+
+### Scraping Data
+1. Start recording (scraping only works during recording)
+2. Right-click an element → **🧊 WebTarsus Scrape** → choose type
+3. Click **✅ Complete Row** to move to the next row
+4. View and export data from the popup or dashboard Scraped Data tab
+
+---
+
+## 10. Export/Import Format
+
+### Workflow JSON
+```json
+{
+  "version": "1.0",
+  "exportDate": "2026-02-28T17:45:00.000Z",
+  "automations": [
+    {
+      "id": "...",
+      "name": "...",
+      "events": [...],
+      "startUrl": "...",
+      "date": "...",
+      "loop": { ... }
+    }
+  ]
+}
+```
+
+On import, new unique IDs are generated and [(Imported)](file:///c:/WebTarsus/WebTarsus_live/recorder.js#31-48) is appended to names to prevent conflicts.
+
+---
+
+## 11. Known Limitations
+
+- **No cross-tab support**: recording and playback track only the active tab
+- **No iframe support**: content script doesn't reach inside iframes
+- **History tab**: currently a placeholder (no execution logging implemented yet)
+- **Settings**: stored UI-only, not wired to runtime behavior
+- **Playback timing**: relies on fixed delays (500 ms between steps, 1 s after page load) rather than dynamic readiness detection
+- **Version mismatch**: [manifest.json](file:///c:/WebTarsus/WebTarsus_live/manifest.json) says v1.3, popup footer says v1.1

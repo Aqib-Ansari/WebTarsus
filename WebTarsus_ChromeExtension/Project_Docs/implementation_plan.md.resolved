@@ -1,0 +1,435 @@
+# WebTarsus → AI Browser Agent: Detailed Implementation Plan
+
+## Goal
+
+Transform WebTarsus from a **record-and-replay Chrome extension** into an **AI-powered browser agent** that:
+
+1. **Performs browser actions from natural language** — "Go to Amazon and search for wireless headphones"
+2. **Enhances recorded workflows via chat** — User records a flow, then tells the AI "make that date field yesterday's date" or "add a loop for each row in my CSV"
+3. **Supports smart control flow** — if/else conditions, loops, variables, error recovery — all configurable through conversation
+
+---
+
+## Part 1: Framework Research & Comparison
+
+### 1.1 Google ADK (Agent Development Kit)
+
+| Aspect | Details |
+|--------|---------|
+| **What** | Open-source Python framework from Google for building multi-agent AI systems |
+| **Released** | Google Cloud NEXT 2025 |
+| **Install** | `pip install google-adk` |
+| **Language** | Python (primary), Java; TypeScript/Go planned |
+| **LLM Support** | Gemini (native), GPT-4o, Claude, LLaMA via LiteLLM |
+| **Architecture** | Hierarchical multi-agent: `LlmAgent` (reasoning), Workflow Agents (sequential/parallel/loop), Custom `BaseAgent` |
+| **Browser Support** | Via MCP tools (Browserbase), Playwright integration, Selenium integration |
+| **Tools System** | Pre-built (Google Search, Code Exec), Custom (Python functions), Third-party (LangChain, CrewAI), MCP Protocol, Agent-as-a-Tool |
+| **State** | Session-based with persistence, multi-turn memory |
+| **Dev UI** | Built-in `adk web` browser IDE for testing/debugging |
+| **Deployment** | Local, Vertex AI Agent Engine, Docker |
+
+**Strengths**: First-class Gemini integration, comprehensive multi-agent orchestration, built-in dev UI, MCP support for standardized tool communication, production-ready deployment path.
+
+**Weaknesses**: Relatively new ecosystem, heavier setup for simple use cases, Python-only backend (needs a separate backend server to pair with the Chrome extension).
+
+---
+
+### 1.2 LangGraph
+
+| Aspect | Details |
+|--------|---------|
+| **What** | Extension of LangChain for building stateful, graph-structured AI agents |
+| **Install** | `pip install langgraph` |
+| **Language** | Python, JavaScript/TypeScript |
+| **LLM Support** | All LangChain-supported models (OpenAI, Gemini, Claude, Ollama, etc.) |
+| **Architecture** | Directed graph with **Nodes** (processing steps), **Edges** (flow), **Conditional Edges** (branching), **State** (shared context) |
+| **Browser Support** | Via browser-use, Playwright MCP, MarinaBox, custom tools |
+| **Key Pattern** | ReAct (Reason → Act → Observe → Repeat) with conditional routing |
+| **State** | `TypedDict`/Pydantic state flowing through graph, built-in persistence (checkpointing) |
+| **Deployment** | LangGraph Cloud, self-hosted, Docker |
+
+**Strengths**: Explicit control over agent flow via graph, excellent for complex conditional logic (if/else, loops), battle-tested with LangChain ecosystem, JS/TS SDK available (closer to Chrome extension world), great for human-in-the-loop patterns.
+
+**Weaknesses**: Steeper learning curve for graph concepts, debugging complex graphs can be challenging, depends on LangChain ecosystem.
+
+---
+
+### 1.3 browser-use
+
+| Aspect | Details |
+|--------|---------|
+| **What** | Open-source Python library for AI-controlled browser automation |
+| **Install** | `pip install browser-use` |
+| **Language** | Python |
+| **Browser Engine** | Playwright (Chromium, Firefox, WebKit) |
+| **LLM Support** | OpenAI, Gemini, Claude, Ollama |
+| **Architecture** | Agent loop: LLM sees DOM + screenshot → decides action → Playwright executes → observe result → repeat |
+| **DOM Handling** | Extracts interactive elements with bounding boxes, combines visual + structural understanding |
+| **Key Feature** | Minimal code needed (5-10 lines to automate a complex task) |
+
+**Strengths**: Purpose-built for browser automation, handles dynamic sites well, understands visual UI, very easy to get started, active community.
+
+**Weaknesses**: Python-only, no built-in graph/conditional logic (needs LangGraph for complex flows), standalone browser (not inside user's Chrome session).
+
+---
+
+### 1.4 Recommendation
+
+> [!IMPORTANT]
+> **Recommended Stack: LangGraph + browser-use + Gemini/GPT-4o**
+
+**Why this combination:**
+
+| Requirement | Solution |
+|-------------|----------|
+| Natural language → browser actions | **browser-use** (purpose-built, handles DOM + vision) |
+| Complex control flow (if/else, loops, variables) | **LangGraph** (graph-based conditional routing) |
+| User chat for editing workflows | **LangGraph** human-in-the-loop + LLM reasoning |
+| LLM flexibility | **LangChain** supports all major providers |
+| Production deployment | **LangGraph Cloud** or self-hosted FastAPI |
+
+**Why not Google ADK alone**: ADK is excellent but is more suited for multi-agent enterprise systems. For a browser automation product, `browser-use` + `LangGraph` gives you a more focused, lighter-weight solution. However, you could swap `browser-use` for ADK's browser tools later for more sophisticated multi-agent workflows.
+
+---
+
+## Part 2: New Architecture
+
+### 2.1 High-Level Architecture
+
+```mermaid
+graph TB
+    subgraph "Frontend (Chrome Extension)"
+        EXT["WebTarsus Extension<br/>(Existing popup/dashboard/editor)"]
+        CHAT["💬 AI Chat Panel<br/>(New)"]
+    end
+
+    subgraph "Backend (Python Server)"
+        API["FastAPI Server"]
+        
+        subgraph "LangGraph Agent"
+            PLANNER["🧠 Planner Node<br/>(Understands intent)"]
+            EXECUTOR["⚡ Executor Node<br/>(browser-use)"]
+            OBSERVER["👁️ Observer Node<br/>(Page state)"]
+            EDITOR["✏️ Workflow Editor Node<br/>(Modifies recorded workflows)"]
+            COND{"Conditional<br/>Router"}
+        end
+
+        BROWSER["🌐 Playwright Browser<br/>(browser-use)"]
+        LLM["🤖 LLM<br/>(Gemini / GPT-4o)"]
+    end
+
+    CHAT -- "WebSocket" --> API
+    EXT -- "REST API" --> API
+    API --> PLANNER
+    PLANNER --> COND
+    COND -->|"execute action"| EXECUTOR
+    COND -->|"edit workflow"| EDITOR
+    COND -->|"observe page"| OBSERVER
+    COND -->|"done"| API
+    EXECUTOR --> BROWSER
+    OBSERVER --> BROWSER
+    EDITOR --> API
+    PLANNER <--> LLM
+    EXECUTOR <--> LLM
+```
+
+### 2.2 Two Modes of Operation
+
+#### Mode 1: **Natural Language Agent** (New)
+User types "Go to Amazon, search for wireless headphones, sort by price low to high" → LangGraph agent plans and executes each step using `browser-use`.
+
+#### Mode 2: **Record + AI Edit** (Enhanced existing)
+1. User records a workflow using existing WebTarsus recorder
+2. User opens chat and says: "Make the date field use yesterday's date"
+3. LLM analyzes the recorded workflow, identifies the date input step, and modifies its value to `{{yesterday}}`
+4. User says: "Add a loop for each email in my CSV"
+5. LLM configures the loop config on the automation object
+
+---
+
+## Part 3: Component Design
+
+### 3.1 Backend Python Server
+
+```
+WebTarsus_backend/
+├── main.py                    # FastAPI app, WebSocket + REST endpoints
+├── requirements.txt           # Dependencies
+├── agents/
+│   ├── browser_agent.py       # LangGraph browser automation agent
+│   ├── workflow_editor.py     # LangGraph workflow editing agent
+│   └── tools/
+│       ├── browser_tools.py   # browser-use wrapper tools
+│       ├── date_tools.py      # Date computation (yesterday, today, etc.)
+│       └── data_tools.py      # CSV parsing, variable resolution
+├── models/
+│   ├── state.py               # LangGraph state definitions
+│   ├── workflow.py            # Workflow/Automation pydantic models
+│   └── chat.py                # Chat message models
+├── services/
+│   ├── llm_service.py         # LLM provider configuration
+│   └── workflow_service.py    # CRUD for workflows
+└── config.py                  # API keys, settings
+```
+
+### 3.2 LangGraph Agent — Browser Automation
+
+```mermaid
+graph LR
+    START(("🟢 Start")) --> PLAN["🧠 Plan<br/>(LLM analyzes task)"]
+    PLAN --> ROUTE{"Route?"}
+    ROUTE -->|"browser action"| ACT["⚡ Act<br/>(browser-use)"]
+    ROUTE -->|"ask user"| ASK["💬 Ask User"]
+    ROUTE -->|"done"| END(("🔴 End"))
+    ACT --> OBSERVE["👁️ Observe<br/>(get page state)"]
+    OBSERVE --> PLAN
+    ASK --> PLAN
+```
+
+**State Schema:**
+```python
+class BrowserAgentState(TypedDict):
+    messages: list           # Chat history
+    task: str                # Current user task
+    current_url: str         # Browser URL
+    page_content: str        # Simplified DOM / accessibility tree
+    screenshot: Optional[str]  # Base64 screenshot
+    plan: list[str]          # Current action plan
+    completed: bool          # Task completion flag
+    error: Optional[str]     # Last error
+```
+
+### 3.3 LangGraph Agent — Workflow Editor
+
+```mermaid
+graph LR
+    START(("🟢 Start")) --> UNDERSTAND["🧠 Understand<br/>(Parse user intent)"]
+    UNDERSTAND --> CLASSIFY{"What change?"}
+    CLASSIFY -->|"add variable"| VAR["📎 Add Variable"]
+    CLASSIFY -->|"add loop"| LOOP["🔄 Configure Loop"]
+    CLASSIFY -->|"add condition"| COND["🔀 Add If/Else"]
+    CLASSIFY -->|"edit step"| EDIT["✏️ Edit Step"]
+    CLASSIFY -->|"delete step"| DEL["🗑️ Delete Step"]
+    CLASSIFY -->|"reorder"| MOVE["⬆️⬇️ Reorder"]
+    VAR --> CONFIRM["✅ Confirm & Save"]
+    LOOP --> CONFIRM
+    COND --> CONFIRM
+    EDIT --> CONFIRM
+    DEL --> CONFIRM
+    MOVE --> CONFIRM
+    CONFIRM --> END(("🔴 End"))
+```
+
+**Supported AI-Driven Edits:**
+
+| User Says | AI Does |
+|-----------|---------|
+| "Make this date yesterday" | Finds date-input step → sets value to `{{yesterday}}` → adds `yesterday` as a computed variable |
+| "Loop through my CSV file" | Enables loop → sets `dataSource: csv` → parses columns → maps to `{{variables}}` in steps |
+| "If the price is above 100, skip" | Adds a conditional step: check element text → if condition met → skip next N steps |
+| "Add a 5 second wait before clicking submit" | Finds the submit-click step → sets `waitBefore: 5000` |
+| "Change the selector for step 3" | Opens step 3 → user provides new selector or AI suggests alternatives |
+| "Run this 10 times" | Enables loop → `type: count` → `count: 10` |
+
+### 3.4 Enhanced Event Model (Conditions)
+
+The current event model needs to support **conditional flow**:
+
+```json
+{
+  "type": "condition",
+  "check": {
+    "selector": ".price-text",
+    "property": "textContent",
+    "operator": "greaterThan",
+    "value": "100"
+  },
+  "ifTrue": [/* steps to execute if true */],
+  "ifFalse": [/* steps to execute if false, optional */]
+}
+```
+
+**Also add computed variables:**
+```json
+{
+  "computedVariables": {
+    "yesterday": { "type": "date", "offset": -1, "format": "YYYY-MM-DD" },
+    "today": { "type": "date", "offset": 0, "format": "MM/DD/YYYY" },
+    "randomEmail": { "type": "function", "fn": "generateEmail" }
+  }
+}
+```
+
+### 3.5 Frontend Changes (Chrome Extension)
+
+#### New: AI Chat Panel
+Add a chat interface to the popup/dashboard where users can:
+- Type natural language commands
+- See agent thinking/progress in real-time
+- Review and approve AI-suggested changes
+
+#### Extension ↔ Backend Communication
+- **WebSocket** for streaming chat (real-time agent updates)
+- **REST API** for sending workflows, receiving modified workflows
+
+> [!WARNING]
+> **Key Architecture Decision**: The AI agent runs its **own Playwright browser** on the backend, NOT inside the Chrome extension. This is because:
+> 1. Chrome extensions can't run Python/LLM inference
+> 2. browser-use needs Playwright (a separate browser instance)
+> 3. The extension becomes the **control panel** while the backend browser does the work
+>
+> For the "Record + Edit" mode, the extension still records, then sends the workflow to the backend for AI editing, then gets it back.
+
+---
+
+## Part 4: Implementation Phases
+
+### Phase 1: Backend Foundation (Week 1-2)
+- [ ] Set up FastAPI server with WebSocket support
+- [ ] Install and configure `browser-use`, `langgraph`, `langchain`
+- [ ] Implement basic LangGraph browser agent (navigate, click, type from natural language)
+- [ ] Create REST API endpoints for workflow CRUD
+- [ ] Basic chat endpoint (user message → agent response)
+
+### Phase 2: Record + AI Edit (Week 3-4)
+- [ ] API endpoint to receive recorded workflows from extension
+- [ ] LangGraph workflow editor agent with tools for:
+  - Adding/editing variables (date, computed)
+  - Configuring loops (count, CSV data)
+  - Adding conditions (if/else)
+  - Editing step properties (selector, value, wait time)
+- [ ] Return modified workflow to extension
+
+### Phase 3: Extension UI (Week 5-6)
+- [ ] Add AI Chat panel to popup and dashboard
+- [ ] WebSocket client for streaming agent responses
+- [ ] UI for reviewing AI-suggested workflow changes (diff view)
+- [ ] "Run with AI" button that sends workflow to backend for intelligent playback
+
+### Phase 4: Advanced Intelligence (Week 7-8)
+- [ ] Add screenshot understanding (multimodal LLM input)
+- [ ] Implement self-healing selectors (AI suggests alternatives when elements not found)
+- [ ] Add natural language condition builder ("if price > 100")
+- [ ] Support multi-step plans with progress tracking
+- [ ] Error recovery and retry with AI reasoning
+
+### Phase 5: Polish & Deploy (Week 9-10)
+- [ ] Electron wrapper or Docker deployment for backend
+- [ ] User settings for LLM provider (Gemini/GPT-4o/Claude)
+- [ ] Rate limiting, error handling, logging
+- [ ] Documentation and onboarding flow
+
+---
+
+## Part 5: Key Technology Decisions
+
+| Decision | Choice | Reasoning |
+|----------|--------|-----------|
+| **Agent Framework** | LangGraph | Best for complex conditional flows, human-in-the-loop, graph-based reasoning |
+| **Browser Automation** | browser-use (Playwright) | Purpose-built for LLM-driven browser control, handles dynamic sites |
+| **LLM Provider** | Gemini 2.0 Flash (default), GPT-4o (fallback) | Gemini is fast and cost-effective; GPT-4o for complex reasoning |
+| **Backend** | FastAPI + Python | Required for browser-use/LangGraph; FastAPI for async WebSocket |
+| **Communication** | WebSocket + REST | WebSocket for streaming chat; REST for workflow CRUD |
+| **Extension Changes** | Minimal | Keep existing record/play, ADD chat panel and AI integration |
+
+---
+
+## Part 6: Example User Flows
+
+### Flow 1: Natural Language Automation
+```
+User: "Go to flipkart.com and search for iPhone 15"
+
+AI Agent:
+  1. 🧠 Plan: Navigate to Flipkart → Find search bar → Type query → Submit
+  2. ⚡ Act: browser.goto("https://www.flipkart.com")
+  3. 👁️ Observe: Page loaded, search bar found at input[name="q"]
+  4. ⚡ Act: browser.type(input[name="q"], "iPhone 15")
+  5. ⚡ Act: browser.press("Enter")
+  6. 👁️ Observe: Search results loaded, showing 24 items
+  7. ✅ Done: "I've searched for iPhone 15 on Flipkart. I can see 24 results."
+```
+
+### Flow 2: Record + AI Edit
+```
+User records a workflow that fills a form with today's date "28/02/2026"
+
+User chat: "Make the date field use yesterday's date"
+
+AI Agent:
+  1. 🧠 Analyzes workflow → finds step 4: change on #dateField, value: "28/02/2026"
+  2. ✏️ Modifies step 4: value → "{{yesterday}}"
+  3. 📎 Adds computedVariable: yesterday = date(offset: -1, format: "DD/MM/YYYY")
+  4. ✅ "Done! Step 4 now uses yesterday's date. Each time you run this,
+       it will automatically calculate yesterday's date."
+```
+
+### Flow 3: Adding a Loop via Chat
+```
+User: "I want to run this for each email in my contacts.csv"
+
+AI Agent:
+  1. 🧠 Understands: User wants data-driven loop
+  2. 📊 Reads contacts.csv → columns: [name, email, phone]
+  3. 🔄 Configures loop: type=list, data=CSV rows, columns=[name, email, phone]
+  4. ❓ "Which steps should loop? I see the form fills in steps 3-7.
+       Should I loop those?"
+  
+User: "Yes, loop steps 3 to 7"
+
+AI Agent:
+  5. 🔄 Sets loop: startStep=3, endStep=7
+  6. ✏️ Auto-detects email input in step 5 → suggests: value → "{{email}}"
+  7. ✅ "Done! The workflow will now run steps 3-7 for each row in your CSV.
+       Step 5 will use the email from each row."
+```
+
+---
+
+## Part 7: Dependencies
+
+```txt
+# requirements.txt
+fastapi>=0.109.0
+uvicorn>=0.27.0
+websockets>=12.0
+browser-use>=0.1.0
+langgraph>=0.2.0
+langchain>=0.3.0
+langchain-google-genai>=2.0.0    # For Gemini
+langchain-openai>=0.2.0          # For GPT-4o (optional)
+playwright>=1.40.0
+pydantic>=2.5.0
+python-dotenv>=1.0.0
+```
+
+---
+
+## Verification Plan
+
+Since this is a **greenfield architecture plan** (no code written yet), verification will happen during implementation:
+
+### Automated Tests
+- Unit tests for each LangGraph node function (planner, executor, editor)
+- Integration test: Send a natural language command → verify browser action executed
+- Integration test: Send a recorded workflow + edit instruction → verify workflow modified correctly
+
+### Manual Verification
+1. **Natural Language**: Type "Go to google.com and search for cats" → verify the Playwright browser navigates and searches
+2. **Record + Edit**: Record a workflow in the extension → send to backend → tell AI "add a 5 second wait" → verify the returned workflow has `waitBefore: 5000`
+3. **Loop via Chat**: Upload a CSV → tell AI "loop for each row" → verify loop config is set correctly
+4. **Conditions**: Tell AI "if price > 100 skip" → verify condition event is added to workflow
+
+> [!NOTE]
+> This plan is for **review and discussion**. No code changes will be made until you approve the direction. Several key questions need your input before proceeding (see below).
+
+## User Review Required
+
+> [!IMPORTANT]
+> **Please review and provide input on these decisions:**
+>
+> 1. **LLM Provider**: Do you have API keys for Gemini, OpenAI, or both? Which would you prefer as the default?
+> 2. **Backend Deployment**: Are you comfortable running a Python backend server locally, or do you want it packaged as a desktop app (Electron)?
+> 3. **Browser Control**: The AI agent will use its **own Playwright browser** (separate window). Is that acceptable, or do you want it to control the user's actual Chrome browser?
+> 4. **Scope**: Do you want to start with Phase 1 only (basic natural language → browser actions), or tackle the full Record + AI Edit flow from the start?
+> 5. **Budget/Cost**: LLM API calls cost money. Are you comfortable with per-query costs (~$0.001-0.01 per action for Gemini Flash)?

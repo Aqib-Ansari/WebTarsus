@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebTarsus</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+
+<body>
+    <div class="app-container">
+        <header>
+            <div class="brand">
+                <div class="logo-icon"></div>
+                <h1>WebTarsus</h1>
+            </div>
+            <div class="header-actions">
+                <button id="openAIChatBtn" class="btn-small ai-btn" title="Open AI Agent">🤖</button>
+                <button id="openDashboardBtn" class="btn-small" title="Open Dashboard">🖥️</button>
+                <div class="status-badge" id="statusBadge">Ready</div>
+            </div>
+        </header>
+
+        <main>
+            <div class="control-panel">
+                <button id="startBtn" class="btn primary">
+                    <span class="icon">●</span> Start Recording
+                </button>
+                <button id="stopBtn" class="btn hidden danger">
+                    <span class="icon">■</span> Stop Recording
+                </button>
+                <button id="stopPlaybackBtn" class="btn hidden danger">
+                    <span class="icon">⏹</span> Stop Playback
+                </button>
+            </div>
+
+            <div class="divider">
+                <span>Saved Automations</span>
+                <div class="divider-actions">
+                    <button id="importBtn" class="btn-small" title="Import Workflow">📥 Import</button>
+                    <button id="exportAllBtn" class="btn-small" title="Export All">📤 Export All</button>
+                </div>
+            </div>
+            <input type="file" id="importFile" accept=".json" style="display: none;">
+
+            <div id="automationList" class="automation-list">
+                <!-- Items will be injected here JS -->
+                <div class="empty-state">
+                    <p>No automations recorded yet.</p>
+                </div>
+            </div>
+
+            <!-- Scraped Data Section -->
+            <div class="divider scrape-divider">
+                <span>📋 Scraped Data</span>
+                <button id="toggleScrapePanel" class="btn-small">Show</button>
+            </div>
+
+            <div id="scrapePanel" class="scrape-panel hidden">
+                <!-- Collection Selector -->
+                <div class="collection-selector">
+                    <select id="collectionSelect">
+                        <option value="">No collections</option>
+                    </select>
+                    <button id="newCollectionBtn" class="btn-small" title="New Collection">➕</button>
+                    <button id="deleteCollectionBtn" class="btn-small" title="Delete Collection">🗑️</button>
+                </div>
+
+                <!-- Data Preview -->
+                <div class="scrape-preview" id="scrapePreview">
+                    <p class="empty-state">No data scraped yet</p>
+                </div>
+
+                <!-- Export Buttons -->
+                <div class="export-buttons">
+                    <button id="exportTxt" class="btn-export" disabled>📄 TXT</button>
+                    <button id="exportCsv" class="btn-export" disabled>📊 CSV</button>
+                    <button id="exportJson" class="btn-export" disabled>{ } JSON</button>
+                    <button id="clearScrapeBtn" class="btn-export danger" disabled>🗑️ Clear</button>
+                </div>
+            </div>
+        </main>
+
+        <footer>
+            <p>WebTarsus v1.3 with AI Agent</p>
+        </footer>
+    </div>
+    <script src="popup.js"></script>
+</body>
+
+</html>
